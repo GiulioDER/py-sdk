@@ -235,6 +235,30 @@ def test_prepare_limit_order_draft_buy_computes_offered_requested() -> None:
     assert exchange == PRODUCTION.standard_exchange
 
 
+def test_prepare_limit_order_draft_rejects_off_grid_half_tick_price() -> None:
+    # 0.007 has 3 decimals (within the 0.005 tick's allowance) but is not a
+    # multiple of 0.005, so it must be rejected before signing -- exercised
+    # through the public fetch_tick_size -> _resolve_price path.
+    routes = {
+        "/tick-size": {"minimum_tick_size": 0.005},
+        "/neg-risk": {"neg_risk": False},
+    }
+
+    async def run() -> None:
+        client = await _make_client()
+        try:
+            _install_public_clob(client, _multi_route_handler(routes))
+            params = validate_limit_order_params(
+                token_id="8501497", price="0.007", size="10", side="BUY"
+            )
+            await prepare_limit_order_draft(client._ctx, params)
+        finally:
+            await client.close()
+
+    with pytest.raises(UserInputError, match="multiple of tick size"):
+        asyncio.run(run())
+
+
 def test_prepare_limit_order_draft_sell_swaps_amounts() -> None:
     routes = {
         "/tick-size": {"minimum_tick_size": 0.01},
